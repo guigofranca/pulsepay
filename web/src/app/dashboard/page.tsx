@@ -1,19 +1,25 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import Link from "next/link";
-import { AccountApi, TransactionApi, errorMessage } from "@/lib/api";
+import {
+  AccountApi,
+  TransactionApi,
+  errorMessage,
+  newIdempotencyKey,
+} from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatMoney } from "@/lib/format";
 import type { AccountResponse } from "@/lib/types";
 import { RequireAuth } from "@/components/RequireAuth";
 import { Alert, Button, Card, Field, Success } from "@/components/ui";
 
+type Mode = "deposit" | "withdraw" | "transfer";
+
 function DashboardContent() {
   const { user } = useAuth();
   const [account, setAccount] = useState<AccountResponse | null>(null);
   const [loadError, setLoadError] = useState("");
-  const [mode, setMode] = useState<"deposit" | "withdraw" | null>(null);
+  const [mode, setMode] = useState<Mode | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -26,6 +32,14 @@ function DashboardContent() {
   useEffect(() => {
     load();
   }, [load]);
+
+  const currency = account?.currency ?? "USD";
+
+  const close = () => setMode(null);
+  const done = async () => {
+    setMode(null);
+    await load();
+  };
 
   return (
     <div className="space-y-6">
@@ -52,27 +66,31 @@ function DashboardContent() {
       </Card>
 
       <div className="grid gap-3 sm:grid-cols-3">
-        <Button onClick={() => setMode("deposit")}>Deposit</Button>
-        <Button variant="secondary" onClick={() => setMode("withdraw")}>
+        <Button
+          variant={mode === "deposit" ? "primary" : "secondary"}
+          onClick={() => setMode("deposit")}
+        >
+          Deposit
+        </Button>
+        <Button
+          variant={mode === "withdraw" ? "primary" : "secondary"}
+          onClick={() => setMode("withdraw")}
+        >
           Withdraw
         </Button>
-        <Link href="/transfer" className="contents">
-          <Button variant="secondary">Send money</Button>
-        </Link>
+        <Button
+          variant={mode === "transfer" ? "primary" : "secondary"}
+          onClick={() => setMode("transfer")}
+        >
+          Send money
+        </Button>
       </div>
 
-      {mode && (
-        <AmountForm
-          key={mode}
-          mode={mode}
-          currency={account?.currency ?? "USD"}
-          onClose={() => setMode(null)}
-          onDone={async () => {
-            setMode(null);
-            await load();
-          }}
-        />
-      )}
+      {mode === "transfer" ? (
+        <TransferForm currency={currency} onClose={close} onDone={done} />
+      ) : mode ? (
+        <AmountForm key={mode} mode={mode} currency={currency} onClose={close} onDone={done} />
+      ) : null}
     </div>
   );
 }
@@ -119,15 +137,7 @@ function AmountForm({
 
   return (
     <Card>
-      <div className="mb-4 flex items-center justify-between">
-        <h2 className="text-lg font-semibold capitalize text-slate-900">{mode}</h2>
-        <button
-          onClick={onClose}
-          className="text-sm text-slate-400 hover:text-slate-600"
-        >
-          Cancel
-        </button>
-      </div>
+      <FormHeader title={mode} onClose={onClose} />
       <form onSubmit={onSubmit} className="space-y-4">
         <Alert message={error} />
         <Success message={success} />
@@ -160,6 +170,102 @@ function AmountForm({
         </Button>
       </form>
     </Card>
+  );
+}
+
+function TransferForm({
+  currency,
+  onClose,
+  onDone,
+}: {
+  currency: string;
+  onClose: () => void;
+  onDone: () => void | Promise<void>;
+}) {
+  const [recipient, setRecipient] = useState("");
+  const [amount, setAmount] = useState("");
+  const [description, setDescription] = useState("");
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  // Stable key for this transfer intent, so a retry after a network hiccup is not
+  // processed twice by the API.
+  const [idempotencyKey] = useState(newIdempotencyKey());
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    setError("");
+    setSuccess("");
+    setSubmitting(true);
+    try {
+      await TransactionApi.transfer(
+        {
+          recipientAccountNumber: recipient.trim(),
+          amount,
+          description: description || undefined,
+        },
+        idempotencyKey,
+      );
+      setSuccess(`Sent ${formatMoney(amount, currency)} to ${recipient.trim()}.`);
+      setTimeout(onDone, 900);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <Card>
+      <FormHeader title="Send money" onClose={onClose} />
+      <form onSubmit={onSubmit} className="space-y-4">
+        <Alert message={error} />
+        <Success message={success} />
+        <Field
+          label="Recipient account number"
+          name="recipient"
+          type="text"
+          required
+          placeholder="PP0123456789"
+          value={recipient}
+          onChange={(e) => setRecipient(e.target.value)}
+        />
+        <Field
+          label="Amount"
+          name="amount"
+          type="number"
+          step="0.01"
+          min="0.01"
+          required
+          placeholder="0.00"
+          value={amount}
+          onChange={(e) => setAmount(e.target.value)}
+        />
+        <Field
+          label="Note (optional)"
+          name="description"
+          type="text"
+          maxLength={255}
+          placeholder="What's it for?"
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+        />
+        <Button type="submit" loading={submitting} className="w-full">
+          Send money
+        </Button>
+      </form>
+    </Card>
+  );
+}
+
+function FormHeader({ title, onClose }: { title: string; onClose: () => void }) {
+  return (
+    <div className="mb-4 flex items-center justify-between">
+      <h2 className="text-lg font-semibold capitalize text-slate-900">{title}</h2>
+      <button onClick={onClose} className="text-sm text-slate-400 hover:text-slate-600">
+        Cancel
+      </button>
+    </div>
   );
 }
 
