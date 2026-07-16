@@ -1,0 +1,15 @@
+package com.pulsepay.dto;
+
+import jakarta.validation.constraints.Digits;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
+
+import java.math.BigDecimal;
+
+/** Payload for deposits and withdrawals. */
+public record AmountRequest(
+        @NotNull @Positive @Digits(integer = 15, fraction = 4) BigDecimal amount,
+        @Size(max = 255) String description
+) {
+}

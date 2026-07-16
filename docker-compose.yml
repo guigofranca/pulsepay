@@ -1,0 +1,70 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: pulsepay-db
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-pulsepay}
+      POSTGRES_USER: ${POSTGRES_USER:-pulsepay}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pulsepay}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-pulsepay} -d ${POSTGRES_DB:-pulsepay}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - pulsepay
+
+  api:
+    build:
+      context: ./api
+      dockerfile: Dockerfile
+    container_name: pulsepay-api
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: ${POSTGRES_DB:-pulsepay}
+      DB_USER: ${POSTGRES_USER:-pulsepay}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-pulsepay}
+      JWT_SECRET: ${JWT_SECRET:-change-me-to-a-long-random-secret-value-at-least-32-bytes}
+      JWT_EXPIRATION_MS: ${JWT_EXPIRATION_MS:-86400000}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000}
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+    networks:
+      - pulsepay
+
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8080}
+    container_name: pulsepay-web
+    depends_on:
+      - api
+    environment:
+      NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8080}
+    ports:
+      - "3000:3000"
+    networks:
+      - pulsepay
+
+volumes:
+  pgdata:
+
+networks:
+  pulsepay:
+    driver: bridge

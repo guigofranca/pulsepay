@@ -1,0 +1,10 @@
+# Env files
+.env
+*.env
+!.env.example
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+*.iml
