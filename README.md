@@ -1,4 +1,4 @@
-# PulsePay 💸
+# PulsePay 
 
 A full-stack **digital wallet / payments** application. Users can register, deposit and
 withdraw funds, and send peer-to-peer transfers — with the financial correctness
